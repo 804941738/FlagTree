@@ -4,6 +4,7 @@ import pytest
 import torch
 import triton
 import triton.language as tl
+import triton.experimental.tle.language.gpu as gpu
 import triton.experimental.tle.language.raw as raw
 from triton._flagtree_backend import FLAGTREE_BACKEND
 from triton.experimental.tle.raw import dialect
@@ -63,3 +64,19 @@ def test_deferred_helper_identity(first, second):
                              bind_entry(second, "accumulate", deferred=True), num_warps=1)
     first_step, second_step = (1, 3) if first == "a" else (3, 1)
     assert state.tolist() == [2 * first_step + second_step, first_step + second_step, first_step]
+
+
+@triton.jit
+def update_smem(src, dst, bias, FN: tl.constexpr):
+    buf = gpu.alloc([32], tl.int32, scope=gpu.smem, nv_mma_shared_layout=False)
+    result = raw.call_smem(FN, [bias, buf, src])
+    idx = tl.arange(0, 32)
+    tl.store(dst + idx, tl.load(gpu.local_ptr(result, (idx, ))))
+
+
+def test_eager_smem_alias():
+    src = torch.arange(32, device="cuda", dtype=torch.int32)
+    dst = torch.empty_like(src)
+    compiled = update_smem[(1, )](src, dst, 7, bind_entry("smem", "update"), num_warps=1)
+    torch.testing.assert_close(dst, src + 7, rtol=0, atol=0)
+    assert "output_operand_indices = array<i32: 1>" in compiled.asm["ttir"]

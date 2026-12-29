@@ -103,7 +103,9 @@ def _tle_raw_call(func, args, *, output_indices, hint, _semantic: TLESemantic | 
 
     builder = _semantic.builder
     tile_builder = None
-    if gpu_semantic.COMMON_IR_ENABLED and FLAGTREE_BACKEND in ("hcu", "iluvatar"):
+    options = getattr(builder, "options", None)
+    if gpu_semantic.COMMON_IR_ENABLED and (FLAGTREE_BACKEND in ("hcu", "iluvatar")
+                                           or getattr(options, "backend_name", None) == "cuda"):
         tile_builder = builder
 
     handles = [_raw_operand_handle(arg, tile_builder, _semantic) for arg in args]
